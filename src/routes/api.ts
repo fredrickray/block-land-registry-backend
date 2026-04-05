@@ -21,6 +21,13 @@ import {
   validateChain,
   verifyProperty,
 } from "../blockchain/ledger";
+import {
+  anchorPendingBlocks,
+  getLatestAnchor,
+  listAnchors,
+  verifyAnchorMerkle,
+} from "../services/anchorLedger";
+import { LedgerAnchorModel } from "../models/LedgerAnchor";
 
 export const apiRouter = Router();
 
@@ -215,6 +222,51 @@ apiRouter.get("/chain/validate", async (_req, res, next) => {
   try {
     const result = await validateChain();
     res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** Middle path: batch Merkle root stored in Mongo; optional Ethereum tx when env is set. */
+apiRouter.post("/anchor", async (_req, res, next) => {
+  try {
+    const result = await anchorPendingBlocks();
+    if (!result.success) {
+      return res.status(400).json({ error: { message: result.message } });
+    }
+    return res.json(result);
+  } catch (err) {
+    next(err);
+  }
+});
+
+apiRouter.get("/anchor/latest", async (_req, res, next) => {
+  try {
+    const anchor = await getLatestAnchor();
+    res.json({ anchor });
+  } catch (err) {
+    next(err);
+  }
+});
+
+apiRouter.get("/anchor/history", async (req, res, next) => {
+  try {
+    const limit = z.coerce.number().min(1).max(100).optional().parse(req.query.limit) ?? 20;
+    const anchors = await listAnchors(limit);
+    res.json({ anchors });
+  } catch (err) {
+    next(err);
+  }
+});
+
+apiRouter.get("/anchor/:anchorId/verify", async (req, res, next) => {
+  try {
+    const anchor = await LedgerAnchorModel.findOne({ anchorId: req.params.anchorId }).lean().exec();
+    if (!anchor) {
+      return res.status(404).json({ error: { message: "Anchor not found." } });
+    }
+    const merkleOk = verifyAnchorMerkle(anchor);
+    return res.json({ anchorId: anchor.anchorId, merkleRootMatches: merkleOk });
   } catch (err) {
     next(err);
   }
